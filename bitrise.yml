@@ -1,132 +1,127 @@
 ---
-format_version: '11'
-default_step_lib_source: 'https://github.com/bitrise-io/bitrise-steplib.git'
+format_version: '26'
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
 project_type: android
-trigger_map:
-- push_branch: '*'
-  workflow: primary
-- pull_request_source_branch: '*'
-  workflow: primary
 app:
   envs:
-  - PROJECT_LOCATION: .
+  - TEST_SHARD_COUNT: 1
+  - PROJECT_LOCATION: "./"
+    opts:
+      is_expand: false
   - MODULE: app
+    opts:
+      is_expand: false
   - VARIANT: ''
-  - GRADLEW_PATH: ./gradlew
+    opts:
+      is_expand: false
+pipelines:
+  run_tests:
+    workflows:
+      run_instrumented_tests:
+        parallel: "$TEST_SHARD_COUNT"
 workflows:
-  primary:
+  build_apk:
+    summary: Run your Android unit tests and create an APK file to install your app
+      on a device or share it with your team.
+    description: The workflow will first clone your Git repository, install Android
+      tools, set the project's version code based on the build number, run
+      Android lint and unit tests, build the project's APK file and save it.
     steps:
-    - activate-ssh-key@4:
-        run_if: '{{getenv "SSH_RSA_PRIVATE_KEY" | ne ""}}'
-    - git-clone@6: {}
-    - cache-pull@2: {}
-    - android-lint@0:
+    - git-clone@8: {}
+    - install-missing-android-tools@3:
         inputs:
-        - project_location: $PROJECT_LOCATION
-        - module: app
-        - cache_level: all
-        - variant: debug
+        - gradlew_path: "$PROJECT_LOCATION/gradlew"
+    - change-android-versioncode-and-versionname@1:
+        inputs:
+        - build_gradle_path: "$PROJECT_LOCATION/$MODULE/build.gradle"
+    - android-lint@1:
+        inputs:
+        - project_location: "$PROJECT_LOCATION"
+        - variant: "$VARIANT"
     - android-unit-test@1:
         inputs:
-        - project_location: $PROJECT_LOCATION
-        - module: app
-        - arguments: ''
-        - cache_level: all
-        - variant: debug
-    - android-build-for-ui-testing@0:
+        - project_location: "$PROJECT_LOCATION"
+        - variant: "$VARIANT"
+        - cache_level: none
+    - android-build@1:
         inputs:
+        - project_location: "$PROJECT_LOCATION"
+        - module: "$MODULE"
+        - variant: "$VARIANT"
+        - cache_level: none
+    - sign-apk@2:
+        run_if: '{{getenv "BITRISEIO_ANDROID_KEYSTORE_URL" | ne ""}}'
+    - deploy-to-bitrise-io@3: {}
+  run_instrumented_tests:
+    summary: Run your Android instrumented tests and get the test report.
+    description: The workflow will first clone your Git repository, cache your
+      Gradle dependencies, install Android tools, run your Android instrumented
+      tests and save the test report.
+    steps:
+    - git-clone@8: {}
+    - restore-gradle-cache@3: {}
+    - install-missing-android-tools@3:
+        inputs:
+        - gradlew_path: "$PROJECT_LOCATION/gradlew"
+    - avd-manager@2: {}
+    - wait-for-android-emulator@1: {}
+    - gradle-runner@6:
+        inputs:
+        - build_root_directory: "$PROJECT_LOCATION"
+        - gradle_task: connectedAndroidTest
+    - custom-test-results-export@2:
+        is_always_run: true
+        inputs:
+        - test_name: Android UI tests
+        - search_pattern: "*.xml"
+        - base_path: "$PROJECT_LOCATION/$MODULE/build/outputs/androidTest-results"
+    - save-gradle-cache@1: {}
+    - deploy-to-bitrise-io@3: {}
+  run_tests:
+    summary: Run your Android unit tests and get the test report.
+    description: The workflow will first clone your Git repository, cache your
+      Gradle dependencies, install Android tools, run your Android unit tests
+      and save the test report.
+    steps:
+    - git-clone@8: {}
+    - restore-gradle-cache@3: {}
+    - install-missing-android-tools@3:
+        inputs:
+        - gradlew_path: "$PROJECT_LOCATION/gradlew"
+    - android-unit-test@1:
+        inputs:
+        - project_location: "$PROJECT_LOCATION"
+        - variant: "$VARIANT"
+        - cache_level: none
+    - save-gradle-cache@1: {}
+    - deploy-to-bitrise-io@3: {}
+    triggers:
+      push:
+      - branch: device-testing
+      pull_request:
+      - source_branch: "*"
+  run_firebase_tests:
+    summary: Run your Android instrumented tests and get the test report.
+    description: The workflow will first clone your Git repository, cache your
+      Gradle dependencies, install Android tools, run your Android instrumented
+      tests and save the test report.
+    steps:
+    - git-clone@8: {}
+    - restore-gradle-cache@3: {}
+    - install-missing-android-tools@3:
+        inputs:
+        - gradlew_path: "$PROJECT_LOCATION/gradlew"
+    - android-build-for-ui-testing@1:
+        inputs:
+        - project_location: "$PROJECT_LOCATION"
+        - module: "$MODULE"
         - variant: debug
-        - module: app
     - virtual-device-testing-for-android@1:
         inputs:
         - test_type: instrumentation
-        - directories_to_pull: /sdcard/
-        - download_test_results: 'true'
-        - environment_variables: |-
-            coverage=true
-            coverageFile=/sdcard/coverage.ec
-        - test_devices: 'NexusLowRes,29,en,portrait'
-    - deploy-to-bitrise-io@2:
-        inputs:
-        - notify_user_groups: none
-    - cache-push@2: {}
-  deploy:
-    description: >
-      ## How to get a signed APK
-
-
-      This workflow contains the **Sign APK** step. To sign your APK all you
-      have to do is to:
-
-
-      1. Click on **Code Signing** tab
-
-      1. Find the **ANDROID KEYSTORE FILE** section
-
-      1. Click or drop your file on the upload file field
-
-      1. Fill the displayed 3 input fields:
-       1. **Keystore password**
-       1. **Keystore alias**
-       1. **Private key password**
-      1. Click on **[Save metadata]** button
-
-
-      That's it! From now on, **Sign APK** step will receive your uploaded
-      files.
-
-
-      ## To run this workflow
-
-
-      If you want to run this workflow manually:
-
-
-      1. Open the app's build list page
-
-      2. Click on **[Start/Schedule a Build]** button
-
-      3. Select **deploy** in **Workflow** dropdown input
-
-      4. Click **[Start Build]** button
-
-
-      Or if you need this workflow to be started by a GIT event:
-
-
-      1. Click on **Triggers** tab
-
-      2. Setup your desired event (push/tag/pull) and select **deploy** workflow
-
-      3. Click on **[Done]** and then **[Save]** buttons
-
-
-      The next change in your repository that matches any of your trigger map
-      event will start **deploy** workflow.
-    steps:
-    - activate-ssh-key@4:
-        run_if: '{{getenv "SSH_RSA_PRIVATE_KEY" | ne ""}}'
-    - git-clone@6: {}
-    - cache-pull@2: {}
-    - android-lint@0:
-        inputs:
-        - project_location: $PROJECT_LOCATION
-        - module: $MODULE
-        - variant: release
-    - android-unit-test@1:
-        inputs:
-        - project_location: $PROJECT_LOCATION
-        - module: $MODULE
-        - variant: release
-    - android-build@0:
-        inputs:
-        - project_location: $PROJECT_LOCATION
-        - module: $MODULE
-        - build_type: aab
-        - variant: release
-    - sign-apk@1:
-        run_if: '{{getenv "BITRISEIO_ANDROID_KEYSTORE_URL" | ne ""}}'
-        inputs:
-        - use_apk_signer: 'true'
-    - deploy-to-bitrise-io@2: {}
-    - cache-push@2: {}
+    - save-gradle-cache@1: {}
+    - deploy-to-bitrise-io@3: {}
+meta:
+  bitrise.io:
+    stack: ubuntu-noble-24.04-bitrise-2025-android
+    machine_type_id: elite

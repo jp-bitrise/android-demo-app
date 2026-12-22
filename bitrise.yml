@@ -121,6 +121,64 @@ workflows:
         - test_type: instrumentation
     - save-gradle-cache@1: {}
     - deploy-to-bitrise-io@3: {}
+  run_own_firebase_tests:
+    summary: Run the UI tests on Firebase Test Lab, using our own Firebase project.
+    steps:
+    - git-clone@8: {}
+    - restore-gradle-cache@3: {}
+    - install-missing-android-tools@3:
+        inputs:
+        - gradlew_path: $PROJECT_LOCATION/gradlew
+    - android-build-for-ui-testing@1:
+        inputs:
+        - project_location: $PROJECT_LOCATION
+        - module: $MODULE
+        - variant: debug
+    - script@1:
+        title: Run tests in our own Firebase project
+        inputs:
+        - content: |-
+            #!/usr/bin/env bash
+            set -euo pipefail
+
+            # Sign in as the service account. The key is removed when the script ends.
+            KEY_FILE=$(mktemp)
+            trap 'rm -f "$KEY_FILE"' EXIT
+            printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$KEY_FILE"
+            gcloud auth activate-service-account --key-file="$KEY_FILE"
+            gcloud config set project "$(jq -r .project_id "$KEY_FILE")"
+
+            # Same device and settings as Bitrise's own Firebase step in Phase 3a.
+            RESULTS_DIR="bitrise-$BITRISE_BUILD_SLUG"
+            LOG=$(mktemp)
+            TEST_EXIT=0
+            gcloud firebase test android run \
+              --type instrumentation \
+              --app "$BITRISE_APK_PATH" \
+              --test "$BITRISE_TEST_APK_PATH" \
+              --device model=MediumPhone.arm,version=33,locale=en,orientation=portrait \
+              --results-dir "$RESULTS_DIR" \
+              --no-auto-google-login 2>&1 | tee "$LOG" || TEST_EXIT=$?
+
+            # Google picks the bucket name, so read it from the output.
+            mkdir -p firebase-results
+            BUCKET=$(grep -oE 'test-lab-[a-z0-9-]+' "$LOG" | head -1 || true)
+            if [ -n "$BUCKET" ]; then
+              gcloud storage cp -r "gs://$BUCKET/$RESULTS_DIR/*" firebase-results/
+              find firebase-results -type f
+            else
+              echo "No results bucket found in the output above."
+            fi
+
+            exit "$TEST_EXIT"
+    - custom-test-results-export@2:
+        is_always_run: true
+        inputs:
+        - test_name: Android UI tests (own Firebase project)
+        - base_path: ./firebase-results
+        - search_pattern: "*.xml"
+    - save-gradle-cache@1: {}
+    - deploy-to-bitrise-io@3: {}
 meta:
   bitrise.io:
     stack: ubuntu-noble-24.04-bitrise-2025-android

@@ -10,6 +10,7 @@ import androidx.test.filters.LargeTest
 import io.bitrise.sample.android.MainActivity
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TestName
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -19,9 +20,12 @@ class HelloWorldEspressoTest {
     @get:Rule
     val activityRule = ActivityScenarioRule(MainActivity::class.java)
 
+    @get:Rule
+    val testName = TestName()
+
     @Test
     fun helloWorldIsVisible() {
         onView(withText("Hello World!")).check(matches(isDisplayed()))
-        takeScreenshot("test_screenshot")
+        takeScreenshot(javaClass.name, testName.methodName, "1")
     }
 }

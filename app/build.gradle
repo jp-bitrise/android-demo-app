@@ -57,7 +57,8 @@ dependencies {
     androidTestUtil 'androidx.test:orchestrator:1.4.1'
 }
 
-def projectScreenshotsDirectory = "$projectDir/screenshots"
+// Next to the test results, so that Bitrise finds the screenshots when it exports them
+def projectScreenshotsDirectory = "$buildDir/outputs/androidTest-results/screenshots"
 def deviceScreenshotsDirectory = '/sdcard/Pictures/screenshots'
 
 def clearScreenshotsTask = task('clearScreenshots', type: Exec) {

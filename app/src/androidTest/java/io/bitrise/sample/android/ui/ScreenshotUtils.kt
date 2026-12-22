@@ -1,46 +1,27 @@
 package io.bitrise.sample.android.ui
 
-import android.os.Environment.DIRECTORY_PICTURES
-import android.os.Environment.getExternalStoragePublicDirectory
-import android.util.Log
-import androidx.test.runner.screenshot.BasicScreenCaptureProcessor
-import androidx.test.runner.screenshot.Screenshot
-import io.bitrise.sample.android.BuildConfig
-import java.io.File
-import java.io.IOException
+import android.os.ParcelFileDescriptor
+import androidx.test.platform.app.InstrumentationRegistry
 
-private const val TAG = "ScreenshotsUtils"
+// Must match deviceScreenshotsDirectory in app/build.gradle
+private const val SCREENSHOTS_DIRECTORY = "/sdcard/Pictures/screenshots"
 
-fun takeScreenshot(screenShotName: String) {
-    Log.d(TAG, "Taking screenshot of '$screenShotName'")
-    val screenCapture = Screenshot.capture()
-    val processors = setOf(MyScreenCaptureProcessor())
-    try {
-        screenCapture.apply {
-            name = screenShotName
-            process(processors)
-        }
-        Log.d(TAG, "Screenshot taken")
-    } catch (ex: IOException) {
-        Log.e(TAG, "Could not take a screenshot", ex)
-    }
+/**
+ * Saves a screenshot that Bitrise can attach to the test case in Test Reports.
+ *
+ * Bitrise matches files to tests by name: <classname>__<test name>__<label>.png
+ *
+ * The screenshot is taken with a shell command, so the app needs no storage permission.
+ */
+fun takeScreenshot(className: String, testName: String, label: String) {
+    val path = "$SCREENSHOTS_DIRECTORY/${className}__${testName}__$label.png"
+    runShellCommand("mkdir -p $SCREENSHOTS_DIRECTORY")
+    runShellCommand("screencap -p $path")
+    check(runShellCommand("ls $path").trim() == path) { "Screenshot was not saved to $path" }
 }
 
-
-class MyScreenCaptureProcessor : BasicScreenCaptureProcessor() {
-    init {
-        this.mDefaultScreenshotPath = File(
-            File(
-                getExternalStoragePublicDirectory(DIRECTORY_PICTURES),
-                ""
-            ).absolutePath,
-            SCREENSHOTS_FOLDER_NAME
-        )
-    }
-
-    override fun getFilename(prefix: String): String = prefix
-
-    companion object {
-        const val SCREENSHOTS_FOLDER_NAME = "screenshots"
-    }
+/** Runs the command and waits for it to finish by reading all of its output. */
+private fun runShellCommand(command: String): String {
+    val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+    return ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { it.readText() }
 }
